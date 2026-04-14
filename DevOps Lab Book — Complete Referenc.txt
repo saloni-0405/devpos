@@ -1,0 +1,920 @@
+DevOps Lab Book — Complete Reference
+Assignments 1 to 7  |  M.Sc. CS  |  S.P. College, Pune  |  2024-25
+★ For AWS/EC2 questions: Write the commands as given. In the exam write scripts + commands even without running them — that is acceptable.
+★ For Terraform: Commands are written assuming AWS CLI is configured. In exam write config files + terraform init/plan/apply commands.
+
+ 
+Assignment 1: Basic Shell Scripting
+
+Set A
+
+Q1. Display Date, Logged-in User, Shell Name
+#!/bin/bash
+echo "Current Date and Time: $(date)"
+echo "Logged-in User: $(whoami)"
+echo "Shell being used: $SHELL"
+
+Q2. Multiplication Table (1–10) for Numbers 1–5
+#!/bin/bash
+OUTPUT_FILE="multiplication_table.txt"
+> "$OUTPUT_FILE"
+for i in $(seq 1 5); do
+  echo "Multiplication Table for $i:" >> "$OUTPUT_FILE"
+  for j in $(seq 1 10); do
+    echo "  $i x $j = $((i * j))" >> "$OUTPUT_FILE"
+  done
+  echo "" >> "$OUTPUT_FILE"
+done
+cat "$OUTPUT_FILE"
+echo "Saved to $OUTPUT_FILE"
+
+Q3. Search .txt Files, Count Lines with 'error', Report
+#!/bin/bash
+SEARCH_DIR="."
+REPORT_FILE="error_report.txt"
+> "$REPORT_FILE"
+find "$SEARCH_DIR" -type f -name "*.txt" | while read -r file; do
+  count=$(grep -ic "error" "$file" 2>/dev/null || echo 0)
+  echo "$file: $count error(s)" >> "$REPORT_FILE"
+done
+cat "$REPORT_FILE"
+
+Set B
+
+Q4. Ping Check with Timestamp Log
+#!/bin/bash
+read -p "Enter hostname or IP: " HOST
+USERNAME=$(whoami)
+LOG="/home/$USERNAME/ping_log.txt"
+TIMESTAMP=$(date "+%Y-%m-%d %H:%M:%S")
+if ping -c 1 "$HOST" &> /dev/null; then
+  echo "[$TIMESTAMP] SUCCESS: $HOST is reachable" >> "$LOG"
+  echo "$HOST is reachable"
+else
+  echo "[$TIMESTAMP] FAILURE: $HOST is not reachable" >> "$LOG"
+  echo "$HOST is NOT reachable"
+fi
+
+Q5. Monitor CPU Usage (continue < 10%, break > 90%)
+#!/bin/bash
+read -p "Number of iterations: " ITERATIONS
+LOG="cpu_usage.log"
+for ((i=1; i<=ITERATIONS; i++)); do
+  CPU=$(top -bn1 | grep "Cpu(s)" | awk '{print $2}' | cut -d'%' -f1)
+  CPU_INT=${CPU%.*}
+  if [ "$CPU_INT" -lt 10 ]; then
+    echo "Iter $i: CPU=$CPU% - Skipping (below 10%)"
+    continue
+  fi
+  if [ "$CPU_INT" -gt 90 ]; then
+    echo "Iter $i: CPU=$CPU% - CRITICAL! Breaking."
+    break
+  fi
+  echo "Iter $i: CPU=$CPU%" | tee -a "$LOG"
+  sleep 2
+done
+
+Q6. Extract IPs, Timestamps, Errors from Log File
+#!/bin/bash
+LOG_FILE="/var/log/syslog"
+echo "=== Valid IP Addresses ==="
+grep -oE "\b([0-9]{1,3}\.){3}[0-9]{1,3}\b" "$LOG_FILE" \
+  | grep -E "^((25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})\.){3}(25[0-5]|2[0-4][0-9]|[01]?[0-9]{1,2})$" \
+  | sort -u
+echo ""
+echo "=== Timestamps ==="
+grep -oE "[A-Z][a-z]{2} [ 0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}" "$LOG_FILE" | sort -u | head -10
+echo ""
+echo "=== Error Messages ==="
+grep -i "error" "$LOG_FILE" | head -10
+
+Set C
+
+Q7. Prime Number Check (Function-based)
+#!/bin/bash
+is_prime() {
+  local n=$1
+  if [ "$n" -le 1 ]; then echo "Not Prime"; return; fi
+  for ((i=2; i*i<=n; i++)); do
+    if [ $((n % i)) -eq 0 ]; then echo "Not Prime"; return; fi
+  done
+  echo "Prime"
+}
+read -p "Enter a number: " num
+echo "$num is: $(is_prime $num)"
+
+Q8. Monitor Directory Size (warn if > 500 MB)
+#!/bin/bash
+MONITOR_DIR="/home"
+LIMIT_MB=500
+LOG="/home/$(whoami)/dir_size.log"
+SIZE_MB=$(du -sm "$MONITOR_DIR" 2>/dev/null | awk '{print $1}')
+TS=$(date "+%Y-%m-%d %H:%M:%S")
+if [ "$SIZE_MB" -gt "$LIMIT_MB" ]; then
+  echo "[$TS] WARNING: $MONITOR_DIR = ${SIZE_MB}MB > ${LIMIT_MB}MB" | tee -a "$LOG"
+else
+  echo "[$TS] OK: $MONITOR_DIR = ${SIZE_MB}MB"
+fi
+
+Q9. awk: Average Salary by Dept + Employees > 5 Years
+CSV format (first row = header): Name,Department,Salary,JoinDate
+#!/bin/bash
+# CSV format: Name,Department,Salary,JoinDate  (header row required)
+CSV_FILE="employees.csv"
+echo "=== Average Salary by Department ==="
+awk -F',' 'NR>1 { dept[$2]+=$3; cnt[$2]++ }
+  END { for(d in dept) printf "%-15s Avg: %.2f\n", d, dept[d]/cnt[d] }' "$CSV_FILE"
+
+echo ""
+echo "=== Employees > 5 Years ==="
+awk -F',' 'NR>1 {
+  split($4, d, "-"); yrs = 2025 - d[1]
+  if(yrs > 5) print $1, "| Dept:", $2, "| Years:", yrs
+}' "$CSV_FILE"
+
+Q10. Incremental Backup with tar + Cron Job (AWS EC2)
+★ In exam: Write this script and the cron setup. You do not need to actually run it.
+backup.sh
+#!/bin/bash
+# Save as /home/ubuntu/backup.sh on EC2
+SOURCE="/home/ubuntu/myproject"
+BACKUP="/home/ubuntu/backups"
+LOG="/home/userlog/backup.log"
+DATE=$(date "+%Y%m%d_%H%M%S")
+mkdir -p "$BACKUP" /home/userlog
+tar -czf "$BACKUP/backup_$DATE.tar.gz" --newer-mtime="1 day ago" "$SOURCE" 2>>"$LOG" \
+  && echo "[$DATE] SUCCESS" >> "$LOG" \
+  || echo "[$DATE] FAILED" >> "$LOG"
+
+Cron Setup Commands
+# Make executable
+chmod +x /home/ubuntu/backup.sh
+
+# Open crontab editor
+crontab -e
+
+# Add this line (runs at 1:00 AM daily):
+0 1 * * * /home/ubuntu/backup.sh
+
+ 
+Assignment 2: Advance Shell Scripting
+
+Set A
+
+Q1. Backup /home/user/data to /backup with Timestamp
+#!/bin/bash
+SOURCE="/home/user/data"
+DEST="/backup"
+DATE=$(date "+%Y-%m-%d_%H-%M-%S")
+mkdir -p "$DEST/$DATE"
+cp -r "$SOURCE" "$DEST/$DATE"
+echo "Backup completed on $DATE"
+
+Q2. Disk Usage Check — Warn if > 80%
+#!/bin/bash
+THRESHOLD=80
+df -H | grep -vE "^Filesystem|tmpfs|cdrom" | awk '{print $5" "$1}' | while read output; do
+  usage=$(echo "$output" | awk '{print $1}' | cut -d'%' -f1)
+  partition=$(echo "$output" | awk '{print $2}')
+  if [ "$usage" -ge "$THRESHOLD" ]; then
+    echo "WARNING: $partition is at ${usage}%"
+  fi
+done
+
+Q3. Check & Start Jenkins Service
+#!/bin/bash
+SERVICE="jenkins"
+if systemctl is-active --quiet "$SERVICE"; then
+  echo "$SERVICE is running."
+else
+  echo "$SERVICE is NOT running. Starting..."
+  sudo systemctl start "$SERVICE"
+  systemctl is-active --quiet "$SERVICE" \
+    && echo "Started successfully." \
+    || echo "Failed to start $SERVICE."
+fi
+
+Set B
+
+Q4. Ping google.com and Log to ping_results.log
+#!/bin/bash
+HOST="google.com"
+OUT="ping_results.log"
+TS=$(date "+%Y-%m-%d %H:%M:%S")
+if ping -c 1 "$HOST" &>/dev/null; then
+  echo "[$TS] $HOST is reachable" >> "$OUT"
+else
+  echo "[$TS] $HOST is NOT reachable" >> "$OUT"
+fi
+tail -1 "$OUT"
+
+Q5. MySQL Database Backup with Timestamp
+#!/bin/bash
+DB="school"
+BACKUP="/backups"
+DATE=$(date "+%Y-%m-%d_%H-%M-%S")
+mkdir -p "$BACKUP"
+mysqldump -u root -p "$DB" > "$BACKUP/$DB-$DATE.sql"
+echo "Backup done: $BACKUP/$DB-$DATE.sql"
+
+Q6. Log System Uptime with Timestamp
+#!/bin/bash
+LOG="system_uptime.log"
+TS=$(date "+%Y-%m-%d %H:%M:%S")
+echo "[$TS] $(uptime -p)" >> "$LOG"
+echo "Logged: [$TS] $(uptime -p)"
+
+Q7. Display TCP/UDP Listening Ports
+#!/bin/bash
+# Option 1: netstat
+netstat -tulnp | grep LISTEN
+
+# Option 2: ss (modern, works without netstat)
+ss -tulnp
+
+Set C
+
+Q8. Update, Upgrade, Autoremove, Clean Packages
+#!/bin/bash
+echo "Updating package list..."
+sudo apt-get update
+echo "Upgrading packages..."
+sudo apt-get upgrade -y
+echo "Removing unnecessary packages..."
+sudo apt-get autoremove -y
+echo "Cleaning cache..."
+sudo apt-get clean
+echo "Done: System packages updated and cleaned."
+
+Q9. Check Response Times of Two URLs
+#!/bin/bash
+URLS=("https://example.com" "https://google.com")
+for URL in "${URLS[@]}"; do
+  TIME=$(curl -o /dev/null -s -w '%{time_total}' "$URL")
+  echo "Response time for $URL: $TIME seconds"
+done
+
+Q10. Top 10 Processes by Memory Usage
+ps aux --sort=-%mem | head -n 11
+
+ 
+Assignment 3: Networking & Network Programming
+
+Set A
+
+Q1. Monitor Uptime into TSV (Descending Order, every 5 min)
+✔ Run this script on EC2 in background:  nohup bash uptime_monitor.sh &
+#!/bin/bash
+TSV="uptime_data.tsv"
+[ ! -f "$TSV" ] && echo -e "Timestamp\tUptime" > "$TSV"
+while true; do
+  TS=$(date "+%Y-%m-%d %H:%M:%S")
+  UP=$(uptime -p)
+  # Prepend so newest is first (descending)
+  echo -e "$TS\t$UP" | cat - "$TSV" > /tmp/_up_tmp && mv /tmp/_up_tmp "$TSV"
+  sleep 300
+done
+
+Q2. TCP Client-Server — Fetch uptime_data.tsv
+★ For exam: EC2 Security Group must have port 5000 (TCP) open as Inbound rule.
+server_tcp.py  (run on EC2)
+# server_tcp.py  — run on EC2
+import socket
+
+HOST, PORT = "0.0.0.0", 5000
+srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind((HOST, PORT))
+srv.listen(1)
+print(f"TCP Server listening on {PORT}...")
+
+while True:
+    conn, addr = srv.accept()
+    print(f"Connection from {addr}")
+    try:
+        data = open("uptime_data.tsv").read()
+    except FileNotFoundError:
+        data = "uptime_data.tsv not found"
+    conn.sendall(data.encode())
+    conn.close()
+
+client_tcp.py  (run on local machine)
+# client_tcp.py  — run on LOCAL machine
+import socket
+
+EC2_IP = "YOUR_EC2_PUBLIC_IP"   # <-- replace
+PORT   = 5000
+
+c = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+c.connect((EC2_IP, PORT))
+data = b""
+while chunk := c.recv(4096):
+    data += chunk
+c.close()
+print("=== Uptime Data ===")
+print(data.decode())
+
+Run commands on EC2:
+python3 server_tcp.py
+Run on local machine:
+python3 client_tcp.py
+
+Q3. UDP Client-Server — Fetch latest uptime entry
+★ Open port 5001 UDP in EC2 Security Group Inbound rules.
+server_udp.py  (run on EC2)
+# server_udp.py  — run on EC2
+import socket
+
+HOST, PORT = "0.0.0.0", 5001
+srv = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+srv.bind((HOST, PORT))
+print(f"UDP Server listening on {PORT}...")
+
+while True:
+    msg, addr = srv.recvfrom(1024)
+    try:
+        lines = open("uptime_data.tsv").readlines()
+        latest = lines[1] if len(lines) > 1 else "No data"
+    except FileNotFoundError:
+        latest = "File not found"
+    srv.sendto(latest.encode(), addr)
+
+client_udp.py  (run on local machine)
+# client_udp.py  — run on LOCAL machine
+import socket
+
+EC2_IP = "YOUR_EC2_PUBLIC_IP"   # <-- replace
+PORT   = 5001
+
+c = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+c.sendto(b"GET", (EC2_IP, PORT))
+data, _ = c.recvfrom(4096)
+print("Latest Uptime:", data.decode())
+c.close()
+
+Run commands:
+# On EC2:
+python3 server_udp.py
+
+# On local:
+python3 client_udp.py
+
+Set B
+
+Q4. FTP Client-Server — Download uptime_data.tsv
+✔ Both server and client run on LOCAL machine. Install: pip install pyftpdlib
+ftp_server.py
+# ftp_server.py  — run on LOCAL machine
+# pip install pyftpdlib
+from pyftpdlib.handlers import FTPHandler
+from pyftpdlib.servers import FTPServer
+from pyftpdlib.authorizers import DummyAuthorizer
+import os
+
+auth = DummyAuthorizer()
+auth.add_user("user", "1234", os.getcwd(), perm="elradfmwMT")
+handler = FTPHandler
+handler.authorizer = auth
+handler.passive_ports = range(60000, 60100)
+FTPServer(("0.0.0.0", 2121), handler).serve_forever()  # port 2121 avoids sudo
+
+ftp_client.py
+# ftp_client.py  — run on LOCAL machine
+from ftplib import FTP
+
+ftp = FTP()
+ftp.connect("127.0.0.1", 2121)
+ftp.login("user", "1234")
+
+fname = "uptime_data.tsv"
+with open("downloaded_" + fname, "wb") as f:
+    ftp.retrbinary("RETR " + fname, f.write)
+ftp.quit()
+
+print(open("downloaded_" + fname).read())
+
+Run commands:
+# Terminal 1:
+python3 ftp_server.py
+
+# Terminal 2:
+python3 ftp_client.py
+
+Set C
+
+Q5. SCP Commands (I to IX)
+★ In exam: Write these commands exactly. Substitute YOUR_KEY.pem and EC2_IP with actual values.
+# Replace YOUR_KEY.pem with your .pem file path
+# Replace EC2_IP with your EC2 public IP
+# Replace $username with your actual EC2 username (e.g. ubuntu)
+
+# I.  EC2 -> Local: single file
+scp -i YOUR_KEY.pem ubuntu@EC2_IP:/home/ubuntu/example.txt /local_backup/
+
+# II. EC2 -> Local: multiple files
+scp -i YOUR_KEY.pem ubuntu@EC2_IP:"/home/ubuntu/files/{file1.txt,file2.txt,file3.txt}" /local_files/
+
+# III. EC2 -> Local: entire directory
+scp -i YOUR_KEY.pem -r ubuntu@EC2_IP:/var/www /web_backup/
+
+# IV. Local -> EC2: single file
+scp -i YOUR_KEY.pem /local_reports/report.csv ubuntu@EC2_IP:/home/ubuntu/reports/
+
+# V.  Local -> EC2: multiple files
+scp -i YOUR_KEY.pem /documents/{doc1.pdf,doc2.pdf,doc3.pdf} ubuntu@EC2_IP:/home/ubuntu/docs/
+
+# VI. Local -> EC2: entire directory
+scp -i YOUR_KEY.pem -r /images ubuntu@EC2_IP:/home/ubuntu/media/
+
+# VII. With compression (-C)
+scp -i YOUR_KEY.pem -C /path/to/largefile ubuntu@EC2_IP:/home/ubuntu/
+
+# VIII. Preserve permissions (-p)
+scp -i YOUR_KEY.pem -rp /local_dir ubuntu@EC2_IP:/home/ubuntu/dest/
+
+# IX. Verbose mode (-v)
+scp -i YOUR_KEY.pem -v /local_file.txt ubuntu@EC2_IP:/home/ubuntu/
+
+ 
+Assignment 4: Provisioning with Terraform (AWS EC2)
+★ No AWS account? In exam: Write all config files and commands. Examiner expects the written answer, not live output.
+
+Set A
+
+Q1. Manual Apache2 Setup on EC2 (SSH + Apache + Deploy)
+# ── SSH into EC2 ──────────────────────────────────────────────────────────
+ssh -i YOUR_KEY.pem ubuntu@YOUR_EC2_PUBLIC_IP
+
+# A. Install Apache2
+sudo apt update && sudo apt install apache2 -y
+sudo systemctl start apache2
+sudo systemctl enable apache2
+
+# B. Download sample project
+sudo apt install wget unzip -y
+cd /tmp
+wget https://www.tooplate.com/zip-templates/2135_mini_finance.zip
+unzip 2135_mini_finance.zip
+
+# C. Transfer files to Apache web root
+sudo cp -r 2135_mini_finance/* /var/www/html/
+sudo systemctl restart apache2
+
+# Access in browser:  http://YOUR_PRIVATE_IP
+
+Q2. Terraform: EC2 in ap-south-1 Region
+main.tf
+# main.tf
+terraform {
+  required_providers {
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 4.16"
+    }
+  }
+  required_version = ">= 1.2.0"
+}
+
+provider "aws" {
+  region = "ap-south-1"
+}
+
+resource "aws_instance" "app_server" {
+  ami           = "ami-00bb6a80f01cf6134"
+  instance_type = "t2.micro"
+
+  tags = {
+    Name = "ExampleAppServerInstance"
+  }
+}
+
+Terraform CLI Commands (Steps 1-4)
+# Step 1: Initialize
+terraform init
+
+# Step 2: Validate
+terraform validate
+
+# Step 3: Plan
+terraform plan
+
+# Step 4: Apply
+terraform apply -auto-approve
+
+# Destroy when done (to avoid charges)
+terraform destroy -auto-approve
+
+Set B
+
+Q3. Terraform: Use variables.tf for Name Tag
+variables.tf
+# variables.tf
+variable "instance_name" {
+  description = "Name tag for EC2 instance"
+  type        = string
+  default     = "ExampleAppServerInstance"
+}
+
+main.tf  (updated — uses var.instance_name)
+# main.tf  (Name tag now uses variable)
+terraform {
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 4.16" }
+  }
+  required_version = ">= 1.2.0"
+}
+provider "aws" { region = "ap-south-1" }
+
+resource "aws_instance" "app_server" {
+  ami           = "ami-00bb6a80f01cf6134"
+  instance_type = "t2.micro"
+  tags = { Name = var.instance_name }
+}
+
+Q4. Terraform: outputs.tf for Instance ID and Public IP
+outputs.tf
+# outputs.tf
+output "instance_id" {
+  description = "EC2 Instance ID"
+  value       = aws_instance.app_server.id
+}
+
+output "instance_public_ip" {
+  description = "Public IP of EC2"
+  value       = aws_instance.app_server.public_ip
+}
+
+Verify after apply
+# After terraform apply, check outputs:
+terraform output
+terraform output instance_id
+terraform output instance_public_ip
+
+Set C
+
+Q5. Full Web App Deployment — Security Group + EC2 + User Data
+Security Group purpose: Acts as a virtual firewall. It controls which traffic can reach the EC2 instance. Here it allows port 22 (SSH for remote access) and port 80 (HTTP for web browser access). Without it, no external traffic can reach the instance.
+
+main.tf
+# main.tf  — Full web app deployment
+terraform {
+  required_providers {
+    aws = { source = "hashicorp/aws", version = "~> 4.16" }
+  }
+  required_version = ">= 1.2.0"
+}
+provider "aws" { region = "ap-south-1" }
+
+resource "aws_security_group" "web_sg" {
+  name        = "web-sg"
+  description = "Allow SSH and HTTP"
+  ingress {
+    from_port = 22; to_port = 22; protocol = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  ingress {
+    from_port = 80; to_port = 80; protocol = "tcp"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+  egress {
+    from_port = 0; to_port = 0; protocol = "-1"
+    cidr_blocks = ["0.0.0.0/0"]
+  }
+}
+
+resource "aws_instance" "web_server" {
+  ami                    = "ami-00bb6a80f01cf6134"
+  instance_type          = "t2.micro"
+  key_name               = "mykey"
+  vpc_security_group_ids = [aws_security_group.web_sg.id]
+
+  root_block_device {
+    volume_size = 10
+    volume_type = "gp2"
+  }
+
+  user_data = <<-EOF
+    #!/bin/bash
+    sudo apt update
+    sudo apt install -y apache2 wget unzip vim
+    cd /tmp
+    wget https://www.tooplate.com/zip-templates/2135_mini_finance.zip
+    unzip 2135_mini_finance.zip
+    sudo cp -r 2135_mini_finance/* /var/www/html/
+    sudo systemctl restart apache2
+  EOF
+
+  tags = { Name = "MiniFinanceServer" }
+}
+
+Terraform Commands
+terraform init
+terraform validate
+terraform plan
+terraform apply -auto-approve
+# Open browser: http://YOUR_EC2_PUBLIC_IP
+# Cleanup: terraform destroy -auto-approve
+
+✔ After apply: Go to AWS Console > EC2 > Instances to verify running status. Open http://PUBLIC_IP to see Mini Finance app.
+
+ 
+Assignment 5: Git & GitHub
+
+Set A
+
+Q1. Git Basics Workflow (A to F)
+# A. Clone a public repo
+git clone https://github.com/octocat/Hello-World.git
+
+# B. Create repo locally, update README, commit
+mkdir myrepo && cd myrepo
+git init
+echo "# My Repo - DevOps Practice" > README.md
+git add README.md
+git commit -m "Initial commit: Add README"
+# Link to your GitHub remote (create repo on GitHub first):
+git remote add origin https://github.com/YOUR_USERNAME/myrepo.git
+
+# C. Global config
+git config --global user.name "Your Name"
+git config --global user.email "you@example.com"
+
+# D. Pull README from remote
+git pull origin main
+
+# E. Edit README, create index.html, stage both
+echo "## Purpose: DevOps Lab" >> README.md
+echo "<html><body><h1>Hello DevOps</h1></body></html>" > index.html
+git add README.md index.html
+
+# F. Push with upstream flag
+git push -u origin main
+
+Set B
+
+Q2a. Commits C0, C1, C2 on Main Branch  [Fig 0.1]
+# C0: Add h1 to README
+echo "# My Project" >> README.md
+git add README.md
+git commit -m "C0: Add h1 tag to README"
+
+# C1: Create new txt file
+echo "This is a new file" > newfile.txt
+git add newfile.txt
+git commit -m "C1: Create new txt file"
+
+# C2: Modify txt file
+echo "Modified content" >> newfile.txt
+git add newfile.txt
+git commit -m "C2: Modify txt file"
+
+# Push to remote main
+git push -u origin main
+
+Set C
+
+Q2b. Branch iss53 — Commit C3, git diff, Push  [Fig 0.2]
+# Create and switch to iss53
+git checkout -b iss53
+
+# C3: Create index.html + update README
+echo "<html><body>Issue 53 fix</body></html>" > index.html
+echo "Updated for iss53" >> README.md
+git add index.html README.md
+git commit -m "C3: Create index.html, update README in iss53"
+
+# Diff between C1 and C2 (on main branch)
+git diff HEAD~1 HEAD
+
+# Compare main vs iss53
+git diff main iss53
+
+# Push iss53 to remote
+git push -u origin iss53
+
+Q2c. Branch hotfix — Commit C4, Push  [Fig 0.3]
+# Go back to main, create hotfix
+git checkout main
+git checkout -b hotfix
+
+# C4: Update txt file in hotfix
+echo "Hotfix applied" >> newfile.txt
+git add newfile.txt
+git commit -m "C4: Update txt file in hotfix"
+
+# Push hotfix
+git push -u origin hotfix
+
+Q2d. Merge hotfix into main, Delete hotfix  [Fig 0.4]
+# Merge hotfix into main
+git checkout main
+git merge hotfix
+git push origin main
+
+# Delete hotfix (local + remote)
+git branch -d hotfix
+git push origin --delete hotfix
+
+Q2e. Merge iss53 into main, Delete iss53
+# Merge iss53 into main
+git checkout main
+git merge iss53
+
+# If merge conflict: fix files, then:
+# git add . && git commit -m "Merge iss53 into main"
+
+git push origin main
+
+# Delete iss53 (local + remote)
+git branch -d iss53
+git push origin --delete iss53
+
+ 
+Assignment 6: Docker Fundamentals
+
+Q1. Docker State Commands (A to L) — Ubuntu Container
+# A. Pull Ubuntu 20.04
+docker pull ubuntu:20.04
+
+# B. List all images
+docker images
+
+# C. Pull Ubuntu latest
+docker pull ubuntu:latest
+
+# D. Remove Ubuntu 20.04
+docker rmi ubuntu:20.04
+
+# E. Run container interactively + detached
+docker run -itd --name ubuntu-os ubuntu:latest
+
+# F. Stop container
+docker stop ubuntu-os
+
+# G. Restart container
+docker restart ubuntu-os
+
+# H. List all containers
+docker ps -a
+
+# I. Create directory inside running container
+docker exec ubuntu-os mkdir -p /home/testdir
+
+# J. Check if folder was created
+docker exec ubuntu-os ls /home/
+
+# K. Stop container
+docker stop ubuntu-os
+
+# L. Prune all stopped containers
+docker container prune -f
+
+Q2. PostgreSQL Docker Container (A to F)
+# A. Pull PostgreSQL
+docker pull postgres:latest
+
+# B. Run container with env vars
+docker run -d \
+  --name postres-user1 \
+  -e POSTGRES_USER=postgres \
+  -e POSTGRES_PASSWORD=mypassword \
+  -e POSTGRES_DB=mydb \
+  -p 5432:5432 \
+  postgres:latest
+
+# C. Connect to psql inside container
+docker exec -it postres-user1 psql -U postgres
+
+# D. Inside psql prompt, create DB:
+CREATE DATABASE devops_db;
+\l
+\q
+
+# E. Stop container
+docker stop postres-user1
+
+# F. Delete container
+docker rm postres-user1
+
+Q3. Containerise Node.js HTTP Server
+server.js
+// server.js
+const http = require("http");
+http.createServer((req, res) => {
+  res.writeHead(200, {"Content-Type": "text/plain"});
+  res.end("Hello from Node.js Docker container!\n");
+}).listen(3000, () => console.log("Running on port 3000"));
+
+Dockerfile
+# Dockerfile
+FROM node:18-alpine
+WORKDIR /app
+COPY server.js .
+EXPOSE 3000
+CMD ["node", "server.js"]
+
+Build & Run Commands
+# Build image
+docker build -t my-node-app .
+
+# Run container
+docker run -d -p 3000:3000 --name node-container my-node-app
+
+# Test
+curl http://localhost:3000
+
+Q4. Push Image to Docker Hub
+# A. Tag image
+docker tag my-node-app YOUR_DOCKERHUB_USERNAME/my-node-app:latest
+
+# B. Login
+docker login
+
+# C. Push
+docker push YOUR_DOCKERHUB_USERNAME/my-node-app:latest
+
+ 
+Assignment 7: Advanced Docker (Compose, Networking, Volumes)
+
+Q1A. Create Custom Network
+# Create custom Docker network
+docker network create mongo-network
+
+Q1A. Run MongoDB on Custom Network (Manual Commands)
+# A. Run MongoDB on custom network
+docker run -d \
+  --name mongodb \
+  --network mongo-network \
+  -e MONGO_INITDB_ROOT_USERNAME=admin \
+  -e MONGO_INITDB_ROOT_PASSWORD=password \
+  -p 27017:27017 \
+  mongo:latest
+
+Q1B. Run Mongo-Express on Same Network (Manual Commands)
+# B. Run Mongo-Express on same network
+docker run -d \
+  --name mongo-express \
+  --network mongo-network \
+  -e ME_CONFIG_MONGODB_ADMINUSERNAME=admin \
+  -e ME_CONFIG_MONGODB_ADMINPASSWORD=password \
+  -e ME_CONFIG_MONGODB_SERVER=mongodb \
+  -e ME_CONFIG_BASICAUTH_USERNAME=admin \
+  -e ME_CONFIG_BASICAUTH_PASSWORD=pass \
+  -p 8081:8081 \
+  mongo-express:latest
+
+# Access: http://localhost:8081
+
+Q2. Mongo-Express using docker-compose.yml
+docker-compose.yml
+# docker-compose.yml
+version: "3.8"
+
+services:
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb
+    ports:
+      - "27017:27017"
+    environment:
+      - MONGO_INITDB_ROOT_USERNAME=admin
+      - MONGO_INITDB_ROOT_PASSWORD=password
+    volumes:
+      - mongo-data:/data/db
+
+  mongo-express:
+    image: mongo-express:latest
+    container_name: mongo-express
+    restart: always
+    ports:
+      - "8081:8081"
+    environment:
+      - ME_CONFIG_MONGODB_ADMINUSERNAME=admin
+      - ME_CONFIG_MONGODB_ADMINPASSWORD=password
+      - ME_CONFIG_MONGODB_SERVER=mongodb
+      - ME_CONFIG_BASICAUTH_USERNAME=admin
+      - ME_CONFIG_BASICAUTH_PASSWORD=pass
+    depends_on:
+      - mongodb
+
+volumes:
+  mongo-data:
+
+Docker Compose Commands
+# Start all containers
+docker-compose up -d
+
+# Check status
+docker-compose ps
+
+# View logs
+docker-compose logs
+
+# Stop and remove
+docker-compose down
+
+# Access Mongo-Express: http://localhost:8081
+
+Access Mongo-Express in browser: http://localhost:8081
+Login: username = admin  |  password = pass
+
